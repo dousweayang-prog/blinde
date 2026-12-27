@@ -57,10 +57,10 @@ HTML, CSS et JavaScript natifs, sans framework. Une seule dépendance : [`undici
 Un outil qui fait des requêtes vers n'importe quelle URL saisie par un inconnu est une cible idéale pour le **SSRF** (Server-Side Request Forgery). Voici les protections en place :
 
 1. **Validation de l'URL** : `http`/`https` uniquement, ports 80 et 443, pas d'identifiants, longueur limitée.
-2. **Blocage des adresses non publiques** : loopback, réseaux privés, lien local, métadonnées cloud (`169.254.169.254`), CGNAT, IPv4 encapsulée en IPv6 (`::ffff:127.0.0.1`), NAT64… Les encodages détournés (`2130706433`, `0x7f.0.0.1`) sont normalisés puis refusés.
+2. **Blocage des adresses non publiques** : loopback, réseaux privés, lien local, métadonnées cloud (`169.254.169.254`), CGNAT… En IPv6, seule la plage publique `2000::/3` est acceptée, sans les adresses qui cachent une IPv4 (6to4, Teredo). Les encodages détournés (`2130706433`, `0x7f.0.0.1`) sont normalisés puis refusés.
 3. **Anti DNS rebinding** : l'adresse IP est vérifiée **au moment de l'ouverture de la connexion** (fonction `lookup` personnalisée dans l'agent undici), pas seulement avant. Un DNS qui change de réponse entre-temps ne passe pas.
 4. **Redirections suivies à la main**, chaque destination étant revalidée (max. 5).
-5. **Ressources limitées** : délais courts, corps de réponse jamais lu, limitation à 10 analyses par minute et par IP (Upstash Redis).
+5. **Ressources limitées** : 15 secondes maximum par analyse, corps de réponse jamais lu, 10 analyses par minute et par IP (compteur partagé avec Upstash Redis, sinon en mémoire dans chaque instance).
 6. **Anti-XSS** : les valeurs d'en-têtes viennent de sites tiers non fiables. Elles sont affichées uniquement via `textContent`, jamais `innerHTML`. En plus, une CSP stricte (`script-src 'self'`) bloquerait toute injection.
 7. **Blindé obtient A+ sur lui-même** (voir `vercel.json`).
 
@@ -78,13 +78,13 @@ npm test          # tests unitaires
 npx vercel dev    # site + API sur http://localhost:3000
 ```
 
-La limitation du débit est désactivée tant que les variables `UPSTASH_REDIS_REST_URL` et `UPSTASH_REDIS_REST_TOKEN` ne sont pas définies (voir `.env.example`).
+Sans les variables `UPSTASH_REDIS_REST_URL` et `UPSTASH_REDIS_REST_TOKEN` (voir `.env.example`), la limitation du débit se fait en mémoire : c'est suffisant en local.
 
 ## Déployer
 
 1. Pousse le dépôt sur GitHub.
 2. Sur [vercel.com](https://vercel.com), importe le dépôt (aucun réglage de build nécessaire).
-3. Optionnel : crée une base gratuite sur [Upstash](https://upstash.com) et ajoute les deux variables d'environnement dans le projet Vercel.
+3. Conseillé en production, pour une limite de débit commune à toutes les instances : crée une base gratuite sur [Upstash](https://upstash.com) et ajoute les deux variables d'environnement dans le projet Vercel.
 
 ## Ajouter une règle
 
