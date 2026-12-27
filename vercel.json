@@ -1,6 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "cleanUrls": true,
+  "functions": {
+    "api/scan.js": { "maxDuration": 20 }
+  },
   "headers": [
     {
       "source": "/(.*)",

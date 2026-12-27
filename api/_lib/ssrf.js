@@ -4,6 +4,7 @@ import { BlockList, isIP } from 'node:net';
 import { lookup as dnsLookup } from 'node:dns';
 import { promises as dns } from 'node:dns';
 import { Agent } from 'undici';
+import { raceSignal } from './deadline.js';
 
 const MAX_URL_LENGTH = 2048;
 const ALLOWED_PORTS = new Set(['', '80', '443']);
@@ -22,6 +23,7 @@ const IPV4_RANGES = [
   ['172.16.0.0', 12], // privé
   ['192.0.0.0', 24], // affectations IETF
   ['192.0.2.0', 24], // documentation
+  ['192.88.99.0', 24], // relais 6to4 (obsolète)
   ['192.168.0.0', 16], // privé
   ['198.18.0.0', 15], // tests de performance
   ['198.51.100.0', 24], // documentation
@@ -29,16 +31,16 @@ const IPV4_RANGES = [
   ['224.0.0.0', 4], // multicast
   ['240.0.0.0', 4], // réservé + broadcast
 ];
+// En IPv6, on part de la seule plage publique attribuée (2000::/3) : loopback,
+// ULA, lien local, NAT64 et IPv4 encapsulées sont refusés d'office.
+// Il reste à exclure les plages spéciales qu'elle contient.
+const publicV6 = new BlockList();
+publicV6.addSubnet('2000::', 3, 'ipv6');
 const IPV6_RANGES = [
-  ['::', 128], // non spécifiée
-  ['::1', 128], // loopback
-  ['::ffff:0:0', 96], // IPv4 encapsulée (::ffff:127.0.0.1)
-  ['64:ff9b::', 96], // NAT64
-  ['100::', 64], // discard
+  ['2001::', 23], // affectations IETF, dont Teredo (IPv4 encapsulée)
   ['2001:db8::', 32], // documentation
-  ['fc00::', 7], // privé (ULA)
-  ['fe80::', 10], // lien local
-  ['ff00::', 8], // multicast
+  ['2002::', 16], // 6to4 (IPv4 encapsulée)
+  ['3fff::', 20], // documentation
 ];
 for (const [net, prefix] of IPV4_RANGES) blockListV4.addSubnet(net, prefix, 'ipv4');
 for (const [net, prefix] of IPV6_RANGES) blockListV6.addSubnet(net, prefix, 'ipv6');
@@ -54,7 +56,8 @@ export class UnsafeUrlError extends Error {
 export function isPublicIp(address) {
   const version = isIP(address);
   if (version === 0) return false;
-  return version === 4 ? !blockListV4.check(address, 'ipv4') : !blockListV6.check(address, 'ipv6');
+  if (version === 4) return !blockListV4.check(address, 'ipv4');
+  return publicV6.check(address, 'ipv6') && !blockListV6.check(address, 'ipv6');
 }
 
 /**
@@ -96,15 +99,16 @@ export function parseTargetUrl(input) {
  * Sert surtout à renvoyer un message clair ; la vraie barrière est
  * safeLookup, appliquée au moment de la connexion (anti DNS rebinding).
  */
-export async function assertPublicUrl(input) {
+export async function assertPublicUrl(input, signal = AbortSignal.timeout(5000)) {
   const url = parseTargetUrl(input);
   const host = stripBrackets(url.hostname);
   if (isIP(host)) return url;
 
   let records;
   try {
-    records = await dns.lookup(host, { all: true, verbatim: true });
-  } catch {
+    records = await raceSignal(dns.lookup(host, { all: true, verbatim: true }), signal);
+  } catch (error) {
+    if (signal.aborted) throw error; // délai dépassé, pas un domaine inconnu
     throw new UnsafeUrlError('Nom de domaine introuvable');
   }
   if (records.length === 0 || records.some((record) => !isPublicIp(record.address))) {

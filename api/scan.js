@@ -3,10 +3,13 @@
 // l'analyse se fait dans lib/ (côté navigateur), l'API reste minimale.
 import { fetch } from 'undici';
 import { assertPublicUrl, safeAgent, UnsafeUrlError } from './_lib/ssrf.js';
+import { withTimeout } from './_lib/deadline.js';
 import { checkRateLimit, getClientIp } from './_lib/rate-limit.js';
 
 const MAX_REDIRECTS = 5;
 const REQUEST_TIMEOUT_MS = 8000;
+// budget total d'une analyse, inférieur à maxDuration (vercel.json)
+const SCAN_TIMEOUT_MS = 15000;
 const USER_AGENT = 'BlindeAudit/1.0 (+https://github.com/dousweayang-prog/blinde)';
 
 export default async function handler(req, res) {
@@ -20,15 +23,16 @@ export default async function handler(req, res) {
   const limit = await checkRateLimit(getClientIp(req));
   res.setHeader('X-RateLimit-Remaining', String(limit.remaining));
   if (!limit.allowed) {
-    res.setHeader('Retry-After', '60');
+    res.setHeader('Retry-After', String(limit.retryAfter));
     return res.status(429).json({ error: 'Trop d’analyses. Réessaie dans une minute.' });
   }
 
   try {
-    const startUrl = await assertPublicUrl(req.query.url);
+    const deadline = AbortSignal.timeout(SCAN_TIMEOUT_MS);
+    const startUrl = await assertPublicUrl(req.query.url, deadline);
     const [main, httpsRedirect] = await Promise.all([
-      followRedirects(startUrl),
-      checkHttpsRedirect(startUrl.hostname),
+      followRedirects(startUrl, deadline),
+      checkHttpsRedirect(startUrl.hostname, deadline),
     ]);
 
     return res.status(200).json({
@@ -47,18 +51,18 @@ export default async function handler(req, res) {
 }
 
 /** Suit les redirections à la main en revalidant chaque destination. */
-async function followRedirects(startUrl) {
+async function followRedirects(startUrl, deadline) {
   let current = startUrl;
   const hops = [];
 
   for (let i = 0; i <= MAX_REDIRECTS; i++) {
-    const response = await requestHeaders(current);
+    const response = await requestHeaders(current, deadline);
     hops.push({ url: current.href, status: response.status });
 
     const location = response.headers.get('location');
     if (response.status >= 300 && response.status < 400 && location) {
       // une redirection vers localhost serait bloquée ici
-      current = await assertPublicUrl(new URL(location, current).href);
+      current = await assertPublicUrl(new URL(location, current).href, deadline);
       continue;
     }
 
@@ -74,20 +78,20 @@ async function followRedirects(startUrl) {
 }
 
 /** HEAD d'abord (pas de corps), GET en repli si le serveur refuse HEAD. */
-async function requestHeaders(url) {
-  let response = await send(url, 'HEAD');
+async function requestHeaders(url, deadline) {
+  let response = await send(url, 'HEAD', deadline);
   if ([400, 403, 405, 501].includes(response.status)) {
-    response = await send(url, 'GET');
+    response = await send(url, 'GET', deadline);
   }
   return response;
 }
 
-async function send(url, method, timeout = REQUEST_TIMEOUT_MS) {
+async function send(url, method, deadline, timeout = REQUEST_TIMEOUT_MS) {
   const response = await fetch(url, {
     method,
     redirect: 'manual',
     dispatcher: safeAgent,
-    signal: AbortSignal.timeout(timeout),
+    signal: withTimeout(deadline, timeout),
     headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,*/*;q=0.8' },
   });
   // on ne lit jamais le corps : on le libère tout de suite
@@ -96,9 +100,9 @@ async function send(url, method, timeout = REQUEST_TIMEOUT_MS) {
 }
 
 /** La version http:// du site renvoie-t-elle vers https:// ? */
-async function checkHttpsRedirect(hostname) {
+async function checkHttpsRedirect(hostname, deadline) {
   try {
-    const response = await send(new URL(`http://${hostname}/`), 'HEAD', 5000);
+    const response = await send(new URL(`http://${hostname}/`), 'HEAD', deadline, 5000);
     const location = response.headers.get('location') ?? '';
     return {
       reachable: true,
@@ -115,7 +119,7 @@ function sendError(res, error) {
   const cause = error?.cause;
   if (error instanceof UnsafeUrlError) return res.status(400).json({ error: error.message });
   if (cause instanceof UnsafeUrlError) return res.status(400).json({ error: cause.message });
-  if (error?.name === 'TimeoutError' || cause?.name === 'TimeoutError' || cause?.code === 'UND_ERR_CONNECT_TIMEOUT') {
+  if (error?.name === 'TimeoutError' || cause?.name === 'TimeoutError' || ['UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT'].includes(cause?.code)) {
     return res.status(504).json({ error: 'Le site met trop de temps à répondre' });
   }
   // message générique : aucun détail interne renvoyé au client
