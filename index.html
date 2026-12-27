@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blindé — Audit des en-têtes de sécurité HTTP</title>
+  <meta name="description" content="Analyse les en-têtes de sécurité HTTP de ton site, comprends chaque problème en français et copie le correctif pour Vercel, Netlify, Nginx, Apache ou Express.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0a0a0a">
+  <meta property="og:title" content="Blindé — Ton site est-il blindé ?">
+  <meta property="og:description" content="Audit gratuit et open source des en-têtes de sécurité HTTP, expliqué en français.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles/main.css">
+  <script type="module" src="scripts/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#contenu">Aller au contenu</a>
+
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <a class="brand" href="/" aria-label="Blindé, accueil">
+        <svg class="brand__mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>
+        <span>Blindé</span>
+      </a>
+      <a class="header-link" href="https://github.com/dousweayang-prog/blinde" rel="noopener">
+        Code source
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg>
+      </a>
+    </div>
+  </header>
+
+  <main id="contenu">
+    <section class="hero container" aria-labelledby="hero-title">
+      <p class="eyebrow">Audit de sécurité HTTP</p>
+      <h1 id="hero-title">Ton site est-il blindé&nbsp;?</h1>
+      <p class="lead">Colle une adresse. Blindé vérifie les en-têtes de sécurité, explique chaque problème en français et te donne le correctif prêt à copier.</p>
+
+      <div class="scanner">
+        <div class="tabs" role="tablist" aria-label="Mode d’analyse">
+          <button class="tabs__btn" role="tab" id="tab-url" aria-controls="panel-url" aria-selected="true">Par adresse</button>
+          <button class="tabs__btn" role="tab" id="tab-paste" aria-controls="panel-paste" aria-selected="false" tabindex="-1">Coller des en-têtes</button>
+        </div>
+
+        <form class="scan-form" id="panel-url" role="tabpanel" aria-labelledby="tab-url" novalidate>
+          <label class="visually-hidden" for="url-input">Adresse du site</label>
+          <input class="scan-form__input" id="url-input" name="url" type="text" inputmode="url"
+                 autocomplete="url" spellcheck="false" maxlength="2048"
+                 placeholder="exemple.com" required>
+          <button class="btn btn--primary" type="submit">
+            <span class="btn__label">Analyser</span>
+            <span class="spinner" aria-hidden="true"></span>
+          </button>
+        </form>
+
+        <form class="paste-form" id="panel-paste" role="tabpanel" aria-labelledby="tab-paste" hidden novalidate>
+          <label class="paste-form__label" for="paste-input">Colle les en-têtes de réponse (onglet Réseau des DevTools ou <code>curl -I</code>). Rien n’est envoyé au serveur.</label>
+          <textarea class="paste-form__input" id="paste-input" rows="7" spellcheck="false" maxlength="20000"
+                    placeholder="HTTP/2 200&#10;content-type: text/html&#10;strict-transport-security: max-age=63072000"></textarea>
+          <button class="btn btn--primary" type="submit">Analyser ces en-têtes</button>
+        </form>
+
+        <p class="form-message" id="form-message" role="alert" hidden></p>
+      </div>
+    </section>
+
+    <section class="results container" id="results" aria-live="polite" hidden>
+      <div class="summary">
+        <div class="summary__grade" aria-hidden="true">
+          <span class="grade" id="grade">–</span>
+        </div>
+        <div class="summary__body">
+          <p class="summary__target" id="target"></p>
+          <h2 class="summary__title"><span class="visually-hidden">Note <span id="grade-sr"></span>, score </span><span id="score">0</span><span class="summary__max">/100</span></h2>
+          <div class="meter" aria-hidden="true"><span class="meter__fill" id="meter"></span></div>
+          <ul class="counts" id="counts"></ul>
+        </div>
+      </div>
+
+      <div class="platform-picker">
+        <span class="platform-picker__label" id="platform-label">Correctifs pour</span>
+        <div class="segmented" role="radiogroup" aria-labelledby="platform-label" id="platforms"></div>
+      </div>
+
+      <ol class="rule-list" id="rule-list"></ol>
+
+      <details class="raw-headers">
+        <summary>Voir les en-têtes bruts</summary>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">En-tête</th><th scope="col">Valeur</th></tr></thead>
+            <tbody id="raw-headers"></tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+
+    <section class="features container" aria-labelledby="features-title">
+      <h2 class="visually-hidden" id="features-title">Fonctionnement</h2>
+      <article class="feature">
+        <h3>Analyse passive</h3>
+        <p>Une seule requête, comme un navigateur. Aucun test d’intrusion, aucune donnée conservée.</p>
+      </article>
+      <article class="feature">
+        <h3>Expliqué en français</h3>
+        <p>Chaque point dit ce qu’il protège et pourquoi il compte, sans jargon inutile.</p>
+      </article>
+      <article class="feature">
+        <h3>Correctifs prêts à copier</h3>
+        <p>Vercel, Netlify, Nginx, Apache ou Express&nbsp;: le bon extrait pour ta configuration.</p>
+      </article>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container site-footer__inner">
+      <p>Blindé est open source (licence MIT). N’analyse que des sites que tu gères ou dont l’analyse passive est acceptable.</p>
+      <p>Conçu par Ayang Douswe à N’Djamena.</p>
+    </div>
+  </footer>
+
+  <template id="rule-template">
+    <li class="rule">
+      <details class="rule__card">
+        <summary class="rule__summary">
+          <span class="status-badge"></span>
+          <span class="rule__heading">
+            <span class="rule__title"></span>
+            <span class="rule__message"></span>
+          </span>
+          <span class="rule__category"></span>
+          <svg class="icon rule__chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </summary>
+        <div class="rule__body">
+          <ul class="rule__details"></ul>
+          <h4 class="rule__subtitle">Pourquoi c’est important</h4>
+          <p class="rule__why"></p>
+          <div class="fix">
+            <div class="fix__head">
+              <span class="fix__file"></span>
+              <button class="btn btn--ghost fix__copy" type="button">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                <span class="fix__copy-label">Copier</span>
+              </button>
+            </div>
+            <pre class="fix__code"><code></code></pre>
+            <p class="fix__note"></p>
+          </div>
+        </div>
+      </details>
+    </li>
+  </template>
+</body>
+</html>
